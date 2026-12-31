@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import time
+from itertools import islice
 
 import dateutil.parser
 from github import Auth, Github
@@ -234,23 +235,22 @@ def process_issues(repository, warn_seconds, close_seconds,
         Set to `True` for dry-run only.
 
     """
-    i = 0
     now = time.time()
     auth = Auth.Token(os.environ["GITHUB_TOKEN"])
     g = Github(auth=auth)
     repo = g.get_repo(repository)
 
-    # Get issues labeled as stale.
-    for issue in repo.get_issues(state='open', labels=[stale_label], sort='created', direction='asc'):
-        if max_issues >= 0 and i >= max_issues:
-            break
+    # Closing an issue or removing its stale label shifts later pages.
+    # Collect the requested batch before changing the query's results.
+    issues = repo.get_issues(state='open', labels=[stale_label], sort='created', direction='asc')
+    batch = list(islice(issues, max_issues if max_issues >= 0 else None))
+    for issue in batch:
         try:
             process_one_issue(issue, now, warn_seconds, close_seconds,
                               stale_label=stale_label, keep_open_label=keep_open_label,
                               closed_by_bot_label=closed_by_bot_label, is_dryrun=is_dryrun)
         except Exception as e:
             print(f'-> ERROR: {repr(e)}')
-        i += 1
         if not is_dryrun and sleep > 0:
             time.sleep(sleep)
 
